@@ -90,8 +90,14 @@ inaccessible from a plain browser (only `Authorization: Bearer SYNC_SECRET` work
 If `ALERT_WEBHOOK_URL` is set (a Slack Incoming Webhook), the cron posts there —
 cooldown-limited so a persistent failure nags, not spams — when: it crashes
 (e.g. the Graph client secret expired), a person's Slack connection breaks
-(`token_revoked` / `invalid_auth` → also flips their `needs_reauth`), or a run
-ends with any other errors.
+(`token_revoked` / `invalid_auth` → also flips their `needs_reauth`), a run
+ends with any other errors, or the GitHub leave feed hasn't reported in over
+90 min during 09–19 KST on a weekday (so a dead leave feed can't hide behind a
+still-working 회의 중).
+
+The leave-feed workflow also re-enables itself via the API on every run.
+GitHub auto-disables scheduled workflows in a public repo after 60 days with
+no commits; this resets that timer without dummy commits.
 
 ## Day-to-day
 

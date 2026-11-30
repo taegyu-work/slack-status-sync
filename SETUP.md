@@ -196,4 +196,4 @@ Re-run `npm run roster:push` whenever the roster changes.
 | no Slack alerts arrive | `ALERT_WEBHOOK_URL` unset, or the webhook was removed/regenerated in the Slack app — re-copy it |
 | a 외근 event tags the wrong / no one | multi-name titles resolve every 2-4 syllable token against the roster — an unlisted or misspelled name won't match; check `unresolved` |
 | leave feed writes `day` but Slack never changes | Worker cron not deployed / `[triggers] crons` missing / `MS_CLIENT_SECRET` not set on the Worker |
-| leave feed never runs on schedule | no repo commits for 60 days (GitHub pauses crons) — push any commit |
+| leave feed never runs on schedule / "리브 피드…실행되지 않았습니다" alert | GitHub disabled the schedule (60 days without commits; the workflow's keep-alive step should prevent this, so check it isn't failing). Actions → *slack-status-sync (leave feed)* → **Enable workflow**, then *Run workflow* once |

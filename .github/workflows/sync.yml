@@ -27,7 +27,19 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write   # for the keep-alive step below
     steps:
+      # GitHub auto-disables scheduled workflows in a public repo after 60 days
+      # with no commits (happened 2026-11-16: leave feed silently off for two
+      # weeks). Re-enabling the workflow via the API resets that timer, so each
+      # run keeps the schedule alive without dummy commits. Runs first and
+      # always, so a failing sync still counts.
+      - name: Keep schedule alive
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

@@ -13,8 +13,9 @@
 //   cron */5 (KST work hours)   -> read each connection's `day` (written by the
 //                                  GitHub leave job), check their own calendar for
 //                                  a live meeting, resolve priority, set Slack.
-//                                  Posts to ALERT_WEBHOOK_URL (if set) on a crash
-//                                  or a broken per-user connection.
+//                                  Posts to ALERT_WEBHOOK_URL (if set) on a crash,
+//                                  a broken per-user connection, or the leave
+//                                  feed going quiet (see LEAVE_STALE_MIN).
 //
 // KV binding: `KV`  (namespace created with `wrangler kv namespace create ...`)
 // Secrets: SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SYNC_SECRET,
@@ -127,6 +128,27 @@ async function alertOnce(env, key, text, cooldownMs = 60 * 60_000) {
   await alert(env, text);
 }
 
+// Leave-feed watchdog. The GitHub job writes report:latest every ~15 min in
+// KST work hours; if it goes quiet, 재택/연차/반차/외근 silently stop updating
+// while 회의 중 keeps working, so nothing else would look wrong. (2026-11:
+// GitHub auto-disabled the schedule and it went unnoticed for two weeks.)
+// Checked 09–19 KST only, so a quiet weekend before the 07:00 Monday start and
+// GitHub's usual scheduling lag don't trip it.
+const LEAVE_STALE_MIN = 90;
+
+async function checkLeaveFeed(env, now, kstHour) {
+  if (kstHour < 9 || kstHour >= 19) return;
+  const leave = await env.KV.get('report:latest', 'json');
+  const ageMin = leave?.ranAt ? Math.round((now - new Date(leave.ranAt)) / 60_000) : null;
+  if (ageMin != null && ageMin <= LEAVE_STALE_MIN) return;
+  const since = ageMin == null ? '실행 기록이 없습니다' : `${ageMin}분째 실행되지 않았습니다`;
+  await alertOnce(
+    env, 'leave-stale',
+    `⏸️ Slack 근무상태: 리브 피드(GitHub)가 ${since} — 재택/연차/반차/외근이 갱신되지 않고 있어요. 워크플로가 비활성화됐는지 확인해주세요: https://github.com/taegyu-work/slack-status-sync/actions`,
+    4 * 3_600_000,
+  );
+}
+
 async function freshToken(env, uid, c) {
   if (!c.expires_at || c.expires_at > Date.now() + 120_000) return c.access_token;
   if (!c.refresh_token) return c.access_token;
@@ -155,6 +177,8 @@ async function runMeetingSync(env) {
     }));
     return;
   }
+
+  await checkLeaveFeed(env, now, hour);
 
   const today = tzToday(now, SETTINGS.timezone);
   const dayLookaheadMs = (SETTINGS.lookaheadMinutes || 30) * 60_000;
