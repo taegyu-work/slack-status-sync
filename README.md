@@ -30,8 +30,8 @@ One-time per employee          Every 15 min (leave feed)        Every 5 min (wri
 └───────────────────────┘        (bearer SYNC_SECRET on /connections /roster /report)
 ```
 
-**Why split.** Leave rarely changes, so a flaky 15-min GitHub cron is fine for
-it — and it never touches Slack, so drift is invisible. Meetings need to be
+**Why split.** Leave rarely changes, so a 15-min GitHub job is fine for it —
+and it never touches Slack, so drift is invisible. Meetings need to be
 timely, so the Cloudflare **cron trigger** (which fires reliably, unlike GitHub
 Actions) does the meeting overlay and every Slack write every 5 min. Meeting lag
 is ~5 min instead of GitHub's ~12.
@@ -99,11 +99,8 @@ cooldown-limited so a persistent failure nags, not spams — when: it crashes
 (`token_revoked` / `invalid_auth` → also flips their `needs_reauth`), a run
 ends with any other errors, or the GitHub leave feed hasn't reported in over
 90 min during 09–19 KST on a weekday (so a dead leave feed can't hide behind a
-still-working 회의 중).
-
-The leave-feed workflow also re-enables itself via the API on every run.
-GitHub auto-disables scheduled workflows in a public repo after 60 days with
-no commits; this resets that timer without dummy commits.
+still-working 회의 중). It also posts 🔑 if the Worker can't start the leave
+feed (usually an expired `GITHUB_DISPATCH_TOKEN`).
 
 ## Day-to-day
 
