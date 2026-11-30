@@ -36,6 +36,12 @@ timely, so the Cloudflare **cron trigger** (which fires reliably, unlike GitHub
 Actions) does the meeting overlay and every Slack write every 5 min. Meeting lag
 is ~5 min instead of GitHub's ~12.
 
+**Who starts the leave feed.** Not GitHub's own `schedule:` — in practice it
+fired only ~3 times a day (first run usually 10:30–13:00 KST), so morning
+재택/연차 never showed. The Worker cron starts the GitHub job itself via
+`workflow_dispatch` every 15 min (07:00–19:45 KST, weekdays), using the
+`GITHUB_DISPATCH_TOKEN` secret.
+
 ## Cost
 
 Free. Cloudflare Workers + KV + Cron Triggers free plan, Slack API (no charge).

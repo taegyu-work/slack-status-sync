@@ -10,9 +10,11 @@
 //   GET  /roster                -> [bearer SYNC_SECRET] roster CSV text
 //   PUT  /roster                -> [bearer SYNC_SECRET] replace roster CSV
 //   POST /report                -> [bearer SYNC_SECRET] store the leave-job run log
-//   cron */5 (KST work hours)   -> read each connection's `day` (written by the
-//                                  GitHub leave job), check their own calendar for
-//                                  a live meeting, resolve priority, set Slack.
+//   cron */5 (KST work hours)   -> every 15 min, start the GitHub leave job
+//                                  (workflow_dispatch); then read each
+//                                  connection's `day` (written by that job),
+//                                  check their own calendar for a live
+//                                  meeting, resolve priority, set Slack.
 //                                  Posts to ALERT_WEBHOOK_URL (if set) on a crash,
 //                                  a broken per-user connection, or the leave
 //                                  feed going quiet (see LEAVE_STALE_MIN).
@@ -22,6 +24,9 @@
 //          MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET  (REDIRECT_URI optional)
 //          ADMIN_KEY (optional — enables GET /admin from a browser)
 //          ALERT_WEBHOOK_URL (optional — Slack Incoming Webhook for failure alerts)
+//          GITHUB_DISPATCH_TOKEN (fine-grained PAT, Actions: read & write on the
+//            repo — lets the cron start the leave job; GitHub's own schedule
+//            only fired ~3x/day)
 
 import { getGraphToken, getMeetingsForMany } from '../../src/graph.mjs';
 import { resolveStatus, dayMeansAway, tzToday } from '../../src/resolve.mjs';
@@ -128,6 +133,36 @@ async function alertOnce(env, key, text, cooldownMs = 60 * 60_000) {
   await alert(env, text);
 }
 
+// Start the GitHub leave-feed job. GitHub's own `schedule:` trigger turned out
+// to fire only ~3 times a day (first run usually 10:30–13:00 KST, so morning
+// 재택/연차 never showed), while this cron fires reliably — so the Worker kicks
+// it off every 15 min instead, via workflow_dispatch. Needs a fine-grained PAT
+// with Actions: read & write on the repo as GITHUB_DISPATCH_TOKEN; without it
+// this is a no-op and checkLeaveFeed() will flag the silence.
+const LEAVE_WORKFLOW = 'https://api.github.com/repos/taegyu-work/slack-status-sync/actions/workflows/sync.yml/dispatches';
+
+async function dispatchLeaveFeed(env) {
+  if (!env.GITHUB_DISPATCH_TOKEN) return;
+  try {
+    const r = await fetch(LEAVE_WORKFLOW, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN}`,
+        accept: 'application/vnd.github+json',
+        'user-agent': 'evertri-slack-status-worker',
+      },
+      body: JSON.stringify({ ref: 'main' }),
+    });
+    if (r.status !== 204) throw new Error(`HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+  } catch (e) {
+    await alertOnce(
+      env, 'dispatch',
+      `🔑 Slack 근무상태: 리브 피드(GitHub) 실행 요청이 실패했습니다 (${e.message}). GITHUB_DISPATCH_TOKEN이 만료됐거나 권한이 바뀌었을 수 있어요.`,
+      4 * 3_600_000,
+    );
+  }
+}
+
 // Leave-feed watchdog. The GitHub job writes report:latest every ~15 min in
 // KST work hours; if it goes quiet, 재택/연차/반차/외근 silently stop updating
 // while 회의 중 keeps working, so nothing else would look wrong. (2026-11:
@@ -144,7 +179,7 @@ async function checkLeaveFeed(env, now, kstHour) {
   const since = ageMin == null ? '실행 기록이 없습니다' : `${ageMin}분째 실행되지 않았습니다`;
   await alertOnce(
     env, 'leave-stale',
-    `⏸️ Slack 근무상태: 리브 피드(GitHub)가 ${since} — 재택/연차/반차/외근이 갱신되지 않고 있어요. 워크플로가 비활성화됐는지 확인해주세요: https://github.com/taegyu-work/slack-status-sync/actions`,
+    `⏸️ Slack 근무상태: 리브 피드(GitHub)가 ${since} — 재택/연차/반차/외근이 갱신되지 않고 있어요. 최근 실행 실패, 워크플로 비활성화, GITHUB_DISPATCH_TOKEN 만료 여부를 확인해주세요: https://github.com/taegyu-work/slack-status-sync/actions`,
     4 * 3_600_000,
   );
 }
@@ -178,6 +213,7 @@ async function runMeetingSync(env) {
     return;
   }
 
+  if (hour >= 7 && kst.getUTCMinutes() % 15 < 5) await dispatchLeaveFeed(env);
   await checkLeaveFeed(env, now, hour);
 
   const today = tzToday(now, SETTINGS.timezone);

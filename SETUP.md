@@ -117,6 +117,19 @@ Leave either secret unset to skip that feature — both are optional.
    | `SYNC_SECRET` | the same string set on the Worker |
 
 3. **Settings → Actions → General** → allow workflows.
+4. Let the Worker start the leave feed (GitHub's own schedule is too
+   unreliable — see README). Create a fine-grained token at
+   <https://github.com/settings/personal-access-tokens/new>: resource owner =
+   the repo's owner, *Only select repositories* → this repo, **Repository
+   permissions → Actions: Read and write**, longest expiration offered. Then
+   from `worker/`:
+
+   ```bash
+   npx wrangler secret put GITHUB_DISPATCH_TOKEN
+   ```
+
+   When it expires, the Worker posts a 🔑 alert (if `ALERT_WEBHOOK_URL` is
+   set) — make a new one and re-run the command above.
 
 ---
 
